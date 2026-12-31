@@ -10,6 +10,8 @@ use InvalidArgumentException;
 
 class Urlbox
 {
+    private const WEBHOOK_AGE_MAX_SECONDS = 300;
+
     private string $baseUrl = 'https://api.urlbox.io/v1';
     private string $apiKey;
     private string $apiSecret;
@@ -217,10 +219,14 @@ class Urlbox
             throw new InvalidArgumentException( 'Unable to verify signature as header is empty. Please ensure you pass the `x-urlbox-signature` from the header of the webhook response' );
         }
 
-        $generatedHash = hash_hmac( 'sha256', $this->getTimestamp( $header ) . '.' . $content, $this->webhookSecret );
-        $requestHash   = $this->getSignature( $header );
+        $timestamp = $this->getTimestamp( $header );
+        if ( ! ctype_digit( $timestamp ) || abs( time() - (int) $timestamp ) > self::WEBHOOK_AGE_MAX_SECONDS ) {
+            return false;
+        }
 
-        return $generatedHash === $requestHash;
+        $generatedHash = hash_hmac( 'sha256', $timestamp . '.' . $content, $this->webhookSecret );
+
+        return hash_equals( $generatedHash, $this->getSignature( $header ) );
     }
 
     /**

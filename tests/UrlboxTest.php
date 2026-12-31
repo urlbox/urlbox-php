@@ -578,14 +578,49 @@ final class UrlboxTest extends TestCase
         }
     }
 
+    private function signedHeader( int $timestamp, string $content, string $secret = 'WEBHOOK_SECRET' ): string
+    {
+        return 't=' . $timestamp . ',sha256=' . hash_hmac( 'sha256', $timestamp . '.' . $content, $secret );
+    }
+
     public function testVerifyWebhookSignatureReturnsTrueWhenSignatureMatches()
+    {
+        $content = '{"event": "render.succeeded","renderId": "19a59ab6-a5aa-4cde-86cb-d2b23302fd84"}';
+        $header  = $this->signedHeader( time(), $content );
+
+        $urlbox = new Urlbox( 'API_KEY', 'API_SECRET', 'WEBHOOK_SECRET' );
+
+        $this->assertTrue( $urlbox->verifyWebhookSignature( $header, $content ) );
+    }
+
+    public function testVerifyWebhookSignatureReturnsFalseForAWebhookOlderThanFiveMinutes()
     {
         $content = '{"event": "render.succeeded","renderId": "19a59ab6-a5aa-4cde-86cb-d2b23302fd84","result": {"renderUrl": "https://renders.urlbox.io/urlbox1/renders/6215a3df94d7588f7d910513/2022/7/6/19a59ab6-a5aa-4cde-86cb-d2b23302fd84.png","size": 34097},"meta": {"startTime": "2022-07-06T17:49:18.593Z","endTime": "2022-07-06T17:49:21.103Z"}}';
         $header  = 't=1657129761,sha256=ddbceae3998704c0b264d8e8c1d486df9f1c0b6cdb77e6e13ce7de4a72fbd81d';
 
         $urlbox = new Urlbox( 'API_KEY', 'API_SECRET', 'WEBHOOK_SECRET' );
 
-        $this->assertTrue( $urlbox->verifyWebhookSignature( $header, $content ) );
+        $this->assertFalse( $urlbox->verifyWebhookSignature( $header, $content ) );
+        $this->assertFalse( $urlbox->verifyWebhookSignature( $this->signedHeader( time() - 301, $content ), $content ) );
+    }
+
+    public function testVerifyWebhookSignatureReturnsFalseForAWebhookMoreThanFiveMinutesInTheFuture()
+    {
+        $content = '{"event": "render.succeeded"}';
+
+        $urlbox = new Urlbox( 'API_KEY', 'API_SECRET', 'WEBHOOK_SECRET' );
+
+        $this->assertFalse( $urlbox->verifyWebhookSignature( $this->signedHeader( time() + 301, $content ), $content ) );
+    }
+
+    public function testVerifyWebhookSignatureReturnsFalseWhenTheTimestampIsNotANumber()
+    {
+        $content   = '{"event": "render.succeeded"}';
+        $signature = hash_hmac( 'sha256', 'soon.' . $content, 'WEBHOOK_SECRET' );
+
+        $urlbox = new Urlbox( 'API_KEY', 'API_SECRET', 'WEBHOOK_SECRET' );
+
+        $this->assertFalse( $urlbox->verifyWebhookSignature( 't=soon,sha256=' . $signature, $content ) );
     }
 
     public function testVerifyWebhookSignatureReturnsFalseWhenSignatureDoNotMatch()
